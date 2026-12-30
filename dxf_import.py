@@ -316,13 +316,13 @@ class DxfImport:
     def _add_lwpolyline(self, items: list, e: DxfLwPolyline) -> None:
         if len(e.points) < 2:
             return
-        pts = polyline_points_from_bulges(e.points, e.bulges)
+        pts = polyline_points_from_bulges(e.points, e.bulges, closed=e.closed)
         self._add_polyline_points(items, pts, e.closed)
 
     def _add_polyline(self, items: list, e: DxfPolyline) -> None:
         if len(e.points) < 2:
             return
-        pts = polyline_points_from_bulges(e.points, e.bulges)
+        pts = polyline_points_from_bulges(e.points, e.bulges, closed=e.closed)
         self._add_polyline_points(items, pts, e.closed)
 
     def _add_polyline_points(self, items: list, pts: list, closed: bool) -> None:
@@ -334,13 +334,16 @@ class DxfImport:
             seg.end = self._vec(pts[i + 1][0], pts[i + 1][1])
             items.append(seg)
 
+        # Only close with a straight segment if bulge expansion did not already
+        # bring the last point back to the start.
         if closed and len(pts) > 2:
-            seg = BoardSegment()
-            seg.layer = self.target_layer
-            seg.attributes = self._make_attrs(self.line_width_nm)
-            seg.start = self._vec(pts[-1][0], pts[-1][1])
-            seg.end = self._vec(pts[0][0], pts[0][1])
-            items.append(seg)
+            if math.hypot(pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1]) > 1e-6:
+                seg = BoardSegment()
+                seg.layer = self.target_layer
+                seg.attributes = self._make_attrs(self.line_width_nm)
+                seg.start = self._vec(pts[-1][0], pts[-1][1])
+                seg.end = self._vec(pts[0][0], pts[0][1])
+                items.append(seg)
 
     def _add_text(self, items: list, e: DxfText) -> None:
         if not e.text.strip():

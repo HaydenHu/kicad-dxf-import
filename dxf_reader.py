@@ -913,6 +913,7 @@ def polyline_points_from_bulges(
     points: list[tuple[float, float]],
     bulges: list[float],
     segments: int = 36,
+    closed: bool = False,
 ) -> list[tuple[float, float]]:
     """Expand a polyline with bulge factors into interpolated arc points.
 
@@ -920,17 +921,22 @@ def polyline_points_from_bulges(
     A bulge of b means an arc segment: b = tan(theta/4) where theta is the
     included angle (positive = CCW).
 
+    For a closed polyline, the final segment (last vertex back to the first)
+    uses bulges[-1]; this is how DXF represents e.g. a full circle as two
+    180-degree bulges on a 2-vertex closed LWPOLYLINE.
+
     Returns a list of interpolated points suitable for conversion to line segments.
     """
     if not points:
         return []
 
     result: list[tuple[float, float]] = [points[0]]
+    count = len(points)
 
-    for i in range(len(points) - 1):
+    for i in range(count if closed else count - 1):
         bulge = bulges[i] if i < len(bulges) else 0.0
         p1 = points[i]
-        p2 = points[i + 1]
+        p2 = points[(i + 1) % count]
 
         if abs(bulge) < 1e-12:
             result.append(p2)
