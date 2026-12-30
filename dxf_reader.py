@@ -909,6 +909,66 @@ class DxfReader:
 
 # ── Geometry utility functions ──────────────────────────────────
 
+def polyline_segments(
+    points: list[tuple[float, float]],
+    bulges: list[float],
+    closed: bool = False,
+):
+    """Yield (p1, p2, bulge) for each segment of a polyline.
+
+    For a closed polyline, the final segment goes from the last vertex back
+    to the first and uses bulges[-1] (DXF stores one bulge per vertex).
+    """
+    count = len(points)
+    if count < 2:
+        return
+    for i in range(count if closed else count - 1):
+        yield (
+            points[i],
+            points[(i + 1) % count],
+            bulges[i] if i < len(bulges) else 0.0,
+        )
+
+
+def bulge_to_arc(
+    p1: tuple[float, float],
+    p2: tuple[float, float],
+    bulge: float,
+) -> tuple[float, float, float, float, float] | None:
+    """Convert a DXF bulge segment into (cx, cy, radius, start_deg, end_deg).
+
+    Angles are in DXF coordinates (Y-up, CCW positive). Returns None when
+    the segment is effectively straight or degenerate.
+    """
+    dx = p2[0] - p1[0]
+    dy = p2[1] - p1[1]
+    chord = math.hypot(dx, dy)
+    if chord < 1e-12 or abs(bulge) < 1e-12:
+        return None
+
+    theta = 4.0 * math.atan(bulge)
+    radius = chord / (2.0 * math.sin(abs(theta) / 2.0))
+    mid_x = (p1[0] + p2[0]) / 2.0
+    mid_y = (p1[1] + p2[1]) / 2.0
+    perp_x = -dy / chord
+    perp_y = dx / chord
+    sagitta = chord * abs(bulge) / 2.0
+    center_sign = 1.0 if bulge > 0 else -1.0
+
+    cx = mid_x + center_sign * perp_x * (radius - sagitta)
+    cy = mid_y + center_sign * perp_y * (radius - sagitta)
+
+    start_angle = math.atan2(p1[1] - cy, p1[0] - cx)
+    end_angle = math.atan2(p2[1] - cy, p2[0] - cx)
+
+    if bulge > 0 and end_angle <= start_angle:
+        end_angle += 2.0 * math.pi
+    elif bulge < 0 and end_angle >= start_angle:
+        end_angle -= 2.0 * math.pi
+
+    return (cx, cy, radius, math.degrees(start_angle), math.degrees(end_angle))
+
+
 def polyline_points_from_bulges(
     points: list[tuple[float, float]],
     bulges: list[float],
@@ -931,50 +991,20 @@ def polyline_points_from_bulges(
         return []
 
     result: list[tuple[float, float]] = [points[0]]
-    count = len(points)
 
-    for i in range(count if closed else count - 1):
-        bulge = bulges[i] if i < len(bulges) else 0.0
-        p1 = points[i]
-        p2 = points[(i + 1) % count]
-
-        if abs(bulge) < 1e-12:
+    for p1, p2, bulge in polyline_segments(points, bulges, closed):
+        arc = bulge_to_arc(p1, p2, bulge)
+        if arc is None:
             result.append(p2)
             continue
 
-        # Calculate arc from bulge
-        dx = p2[0] - p1[0]
-        dy = p2[1] - p1[1]
-        chord = math.hypot(dx, dy)
-        if chord < 1e-12:
-            result.append(p2)
-            continue
-
-        # Included angle
-        theta = 4.0 * math.atan(bulge)
-        radius = chord / (2.0 * math.sin(abs(theta) / 2.0))
-        mid_x = (p1[0] + p2[0]) / 2.0
-        mid_y = (p1[1] + p2[1]) / 2.0
-        perp_x = -dy / chord
-        perp_y = dx / chord
-        sagitta = chord * abs(bulge) / 2.0
-        center_sign = 1.0 if bulge > 0 else -1.0
-
-        cx = mid_x + center_sign * perp_x * (radius - sagitta)
-        cy = mid_y + center_sign * perp_y * (radius - sagitta)
-
-        start_angle = math.atan2(p1[1] - cy, p1[0] - cx)
-        end_angle = math.atan2(p2[1] - cy, p2[0] - cx)
-
-        if bulge > 0 and end_angle <= start_angle:
-            end_angle += 2.0 * math.pi
-        elif bulge < 0 and end_angle >= start_angle:
-            end_angle -= 2.0 * math.pi
-
-        num_segs = max(1, int(segments * abs(theta) / (2.0 * math.pi)))
+        cx, cy, radius, start_deg, end_deg = arc
+        sa = math.radians(start_deg)
+        ea = math.radians(end_deg)
+        num_segs = max(1, int(segments * abs(ea - sa) / (2.0 * math.pi)))
         for j in range(1, num_segs + 1):
             t = j / num_segs
-            angle = start_angle + t * (end_angle - start_angle)
+            angle = sa + t * (ea - sa)
             result.append((cx + radius * math.cos(angle), cy + radius * math.sin(angle)))
 
     return result

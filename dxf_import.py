@@ -66,8 +66,9 @@ from dxf_reader import (
     DxfReader,
     DxfSpline,
     DxfText,
+    bulge_to_arc,
     ellipse_to_arcs,
-    polyline_points_from_bulges,
+    polyline_segments,
     spline_to_polyline,
 )
 
@@ -314,36 +315,47 @@ class DxfImport:
         items.append(arc)
 
     def _add_lwpolyline(self, items: list, e: DxfLwPolyline) -> None:
-        if len(e.points) < 2:
-            return
-        pts = polyline_points_from_bulges(e.points, e.bulges, closed=e.closed)
-        self._add_polyline_points(items, pts, e.closed)
+        self._add_bulge_polyline(items, e.points, e.bulges, e.closed)
 
     def _add_polyline(self, items: list, e: DxfPolyline) -> None:
-        if len(e.points) < 2:
-            return
-        pts = polyline_points_from_bulges(e.points, e.bulges, closed=e.closed)
-        self._add_polyline_points(items, pts, e.closed)
+        self._add_bulge_polyline(items, e.points, e.bulges, e.closed)
 
-    def _add_polyline_points(self, items: list, pts: list, closed: bool) -> None:
-        for i in range(len(pts) - 1):
-            seg = BoardSegment()
-            seg.layer = self.target_layer
-            seg.attributes = self._make_attrs(self.line_width_nm)
-            seg.start = self._vec(pts[i][0], pts[i][1])
-            seg.end = self._vec(pts[i + 1][0], pts[i + 1][1])
-            items.append(seg)
+    def _add_bulge_polyline(
+        self, items: list, points: list, bulges: list, closed: bool
+    ) -> None:
+        # DXF commonly encodes a full circle as a closed 2-vertex polyline
+        # with two same-sign +/-1 bulges (two 180-degree halves). Emit a
+        # native BoardCircle instead of approximating it with line segments.
+        if closed and len(points) == 2 and len(bulges) >= 2:
+            b0, b1 = bulges[0], bulges[1]
+            if (abs(abs(b0) - 1.0) < 1e-6
+                    and abs(abs(b1) - 1.0) < 1e-6
+                    and b0 * b1 > 0):
+                (x1, y1), (x2, y2) = points
+                cx = (x1 + x2) / 2.0
+                cy = (y1 + y2) / 2.0
+                radius = math.hypot(x2 - x1, y2 - y1) / 2.0
+                if radius > 1e-9:
+                    circ = BoardCircle()
+                    circ.layer = self.target_layer
+                    circ.attributes = self._make_attrs(self.line_width_nm)
+                    circ.center = self._vec(cx, cy)
+                    circ.radius_point = self._vec(cx + radius, cy)
+                    items.append(circ)
+                    return
 
-        # Only close with a straight segment if bulge expansion did not already
-        # bring the last point back to the start.
-        if closed and len(pts) > 2:
-            if math.hypot(pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1]) > 1e-6:
+        # Other bulges become native BoardArc; straight parts stay BoardSegment.
+        for p1, p2, bulge in polyline_segments(points, bulges, closed):
+            arc = bulge_to_arc(p1, p2, bulge)
+            if arc is None:
                 seg = BoardSegment()
                 seg.layer = self.target_layer
                 seg.attributes = self._make_attrs(self.line_width_nm)
-                seg.start = self._vec(pts[-1][0], pts[-1][1])
-                seg.end = self._vec(pts[0][0], pts[0][1])
+                seg.start = self._vec(p1[0], p1[1])
+                seg.end = self._vec(p2[0], p2[1])
                 items.append(seg)
+            else:
+                self._add_raw_arc(items, *arc)
 
     def _add_text(self, items: list, e: DxfText) -> None:
         if not e.text.strip():
