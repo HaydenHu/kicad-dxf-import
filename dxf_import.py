@@ -1,20 +1,24 @@
 """
-KiCad DXF Import Plugin for KiCad 10.0+ (IPC API version)
+KiCad DXF/DWG Import Plugin for KiCad 10.0+ / 11 (IPC API version)
 
-Imports DXF files (AutoCAD R12-R2018+) into the current Pcbnew board
-via KiCad's IPC API (kicad-python / kipy).
+Imports DXF files (AutoCAD R12-R2018+) and DWG files into the current
+Pcbnew board via KiCad's IPC API (kipy). DWG files are converted to DXF
+first by ODA File Converter (if installed) or the bundled LibreDWG
+dwg2dxf (see dwg_convert.py), then parsed like any other DXF.
 
 Supported entities: LINE, CIRCLE, ARC, LWPOLYLINE, POLYLINE(2D),
 TEXT, MTEXT, ELLIPSE, SPLINE, DIMENSION, LEADER.
 
-Requirements:
-    pip install kicad-python
+Requirements (KiCad 11): kipy comes bundled with KiCad; wxPython and the
+IPC transport deps are installed from requirements.txt into the plugin
+venv. For KiCad 10: pip install kicad-python wxPython.
 
 When launched as a KiCad IPC plugin (via plugin.json), KiCad sets the
 KICAD_API_SOCKET environment variable automatically.
 
 Standalone usage:
     python dxf_import.py path/to/file.dxf [options]
+    python dxf_import.py path/to/file.dwg [options]
 """
 
 from __future__ import annotations
@@ -47,6 +51,7 @@ from kipy.board_types import (
 from kipy.common_types import GraphicAttributes, Text, Vector2
 from kipy.util.board_layer import BoardLayer
 
+from dwg_convert import DwgConversionError, convert_dwg_to_dxf, is_dwg
 from dxf_reader import (
     DxfArc,
     DxfCircle,
@@ -613,7 +618,7 @@ def _show_settings_dialog(
     if not wx.GetApp():
         _ = wx.App(None)
 
-    dlg = wx.Dialog(None, title="DXF Import Settings", size=(420, 360),
+    dlg = wx.Dialog(None, title="DXF/DWG Import Settings", size=(420, 360),
                     style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
     panel = wx.Panel(dlg)
 
@@ -759,6 +764,18 @@ def _show_settings_dialog(
 
 # ── CLI / IPC plugin entry point ───────────────────────────────
 
+def _report_error(msg: str) -> None:
+    """Print an error; when running under pythonw (no console), show a dialog."""
+    print(msg)
+    if sys.stderr is None:
+        try:
+            if not wx.GetApp():
+                _ = wx.App(None)
+            wx.MessageBox(msg, "DXF Import Error", wx.OK | wx.ICON_ERROR)
+        except Exception:
+            pass
+
+
 def main():
     """Main entry point: parse args, connect to KiCad, import DXF."""
     try:
@@ -778,9 +795,9 @@ def main():
 def _main():
     """Internal main with error handling wrapper."""
     parser = argparse.ArgumentParser(
-        description="Import DXF files into a running KiCad instance via IPC API.",
+        description="Import DXF or DWG files into a running KiCad instance via IPC API.",
     )
-    parser.add_argument("dxf_file", nargs="?", help="Path to the DXF file to import")
+    parser.add_argument("dxf_file", nargs="?", help="Path to the DXF or DWG file to import")
     parser.add_argument(
         "--layer", default="Edge.Cuts", choices=LAYER_NAMES,
         help="Target layer for shapes",
@@ -829,8 +846,8 @@ def _main():
         if not wx.GetApp():
             _ = wx.App(None)
         dlg = wx.FileDialog(
-            None, "Select DXF File",
-            wildcard="DXF files (*.dxf)|*.dxf|All files (*.*)|*.*",
+            None, "Select DXF/DWG File",
+            wildcard="CAD files (*.dxf;*.dwg)|*.dxf;*.dwg|DXF files (*.dxf)|*.dxf|DWG files (*.dwg)|*.dwg|All files (*.*)|*.*",
             style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST,
         )
         if dlg.ShowModal() == wx.ID_OK:
@@ -841,8 +858,19 @@ def _main():
             return
 
     if not os.path.isfile(dxf_path):
-        print(f"File not found: {dxf_path}")
+        _report_error(f"File not found: {dxf_path}")
         return
+
+    # DWG files are binary: convert to a temporary DXF before parsing
+    source_path = dxf_path
+    if is_dwg(dxf_path):
+        print(f"Converting DWG to DXF: {dxf_path}")
+        try:
+            dxf_path = convert_dwg_to_dxf(dxf_path)
+        except DwgConversionError as e:
+            _report_error(f"Failed to convert DWG file:\n{e}")
+            sys.exit(1)
+        print(f"Converted to DXF: {dxf_path}")
 
     # Connect to KiCad via IPC
     print("Connecting to KiCad via IPC API...")
@@ -854,10 +882,10 @@ def _main():
         )
         kicad.ping()
     except errors.ConnectionError:
-        print("Failed to connect to KiCad. Make sure KiCad is running.")
+        _report_error("Failed to connect to KiCad. Make sure KiCad is running.")
         sys.exit(1)
     except Exception as e:
-        print(f"Failed to connect to KiCad: {e}")
+        _report_error(f"Failed to connect to KiCad: {e}")
         sys.exit(1)
 
     print(f"Connected to KiCad {kicad.get_version()}")
@@ -865,11 +893,11 @@ def _main():
     try:
         board = kicad.get_board()
     except errors.ApiError:
-        print("No board is open. Please open a board in Pcbnew first.")
+        _report_error("No board is open. Please open a board in Pcbnew first.")
         sys.exit(1)
 
     if board is None:
-        print("No board is open. Please open a board in Pcbnew first.")
+        _report_error("No board is open. Please open a board in Pcbnew first.")
         sys.exit(1)
 
     # Parse DXF
@@ -878,11 +906,11 @@ def _main():
     try:
         entities = reader.read(dxf_path)
     except Exception as e:
-        print(f"Failed to parse DXF file: {e}")
+        _report_error(f"Failed to parse DXF file: {e}")
         sys.exit(1)
 
     if not entities:
-        print("The DXF file contains no supported entities.")
+        _report_error("The DXF file contains no supported entities.")
         return
 
     # Show settings dialog unless explicitly skipped
@@ -898,7 +926,7 @@ def _main():
             "layer_name": args.layer,
         }
     else:
-        settings = _show_settings_dialog(dxf_path, entities, args)
+        settings = _show_settings_dialog(source_path, entities, args)
         if settings is None:
             print("Import cancelled.")
             return
@@ -923,7 +951,7 @@ def _main():
     count = importer.import_entities(entities)
 
     print(f"\nSuccessfully imported {count} entities from DXF.")
-    print(f"  File: {os.path.basename(dxf_path)}")
+    print(f"  File: {os.path.basename(source_path)}")
     print(f"  Layer: {settings['layer_name']}")
 
 

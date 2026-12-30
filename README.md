@@ -1,77 +1,92 @@
-# KiCad DXF Import Plugin
+# KiCad DXF/DWG Import Plugin
 
-将 DXF 文件（AutoCAD R12-R2018+）导入 KiCad PCB 编辑器。
-支持 LINE、CIRCLE、ARC、LWPOLYLINE、POLYLINE、TEXT、MTEXT、
-ELLIPSE、SPLINE、DIMENSION、LEADER 等实体。
+将 DXF 文件（AutoCAD R12-R2018+）和 DWG 文件导入 KiCad PCB 编辑器。支持 LINE、CIRCLE、ARC、LWPOLYLINE、POLYLINE、TEXT、MTEXT、ELLIPSE、SPLINE、DIMENSION、LEADER 等实体。
 
-基于 **KiCad IPC API**（`kicad-python`），通过 NNG socket
-连接运行中的 KiCad 实例，无需加载到 KiCad 内部解释器。
+基于 **KiCad IPC API**（`kipy`，KiCad 11 自带），通过 NNG socket 连接运行中的 KiCad 实例。
+
+> 上游仓库：https://github.com/HaydenHu/kicad-dxf-import （本目录为 KiCad 11 适配版，并新增 DWG 支持）
 
 ---
 
 ## 功能特性
 
 - **纯 Python DXF 解析器** — 无需第三方 CAD 库
-- **丰富的实体支持**（12 种 DXF 实体类型）
-- **原生 KiCad 标注** — DXF DIMENSION/LEADER 转换为 KiCad PCB_DIM 对象
-- **中文/CJK 支持** — 自动检测 DXF 编码（GBK/BIG5/SHIFT-JIS/UTF-8）
-- **弧形折线插值** — 含凸度（bulge）的 LWPOLYLINE 精确转换为圆弧段
+- **DWG 支持** — 先转换为 DXF 再导入，详见下文「DWG 支持」
+- **丰富的实体支持**（见下方表格）
+- **原生 KiCad 标注** — DXF DIMENSION/LEADER 转换为 KiCad `PCB_DIM` 对象
+- **中文/CJK 支持** — 自动检测 DXF 编码（`$DWGCODEPAGE`），支持 GBK/BIG5/SHIFT-JIS 等
+- **弧形折线插值** — 含凸度（bulge）的 LWPOLYLINE/POLYLINE 转换为圆弧段
 - **B 样条逼近** — 基于 de Boor 算法
 - **智能坐标转换** — DXF Y 向上 → KiCad Y 向下，自动翻转
 - **wx 设置对话框** — 图层、比例、线宽、标注选项可视化配置
 
 ### 支持的 DXF 实体
 
-| 实体类型 | KiCad IPC 对象 | 说明 |
-|----------|----------------|------|
+| 实体类型 | KiCad 对象 | 说明 |
+|----------|-----------|------|
 | `LINE` | `BoardSegment` | 直线段 |
 | `CIRCLE` | `BoardCircle` | 圆 |
-| `ARC` | `BoardArc` | 圆弧（起点/中点/终点） |
-| `LWPOLYLINE` | 多个 `BoardSegment` | 轻量多段线，含凸度弧插值 |
-| `POLYLINE` | 多个 `BoardSegment` | 2D 多段线 |
+| `ARC` | `BoardArc` | 圆弧 |
+| `LWPOLYLINE` | `BoardSegment` (多个) | 轻量多段线，含凸度弧 |
+| `POLYLINE` | `BoardSegment` (多个) | 2D 多段线 |
 | `TEXT` | `BoardText` | 单行文字 |
 | `MTEXT` | `BoardText` | 多行文字（自动行距） |
 | `ELLIPSE` | `BoardArc` / `BoardSegment` | 椭圆 / 椭圆弧 |
-| `SPLINE` | 多个 `BoardSegment` | B 样条（de Boor 逼近） |
-| `DIMENSION` | `AlignedDimension` / `OrthogonalDimension` / `RadialDimension` | 对齐/正交/径向标注 |
+| `SPLINE` | `BoardSegment` (多个) | B 样条曲线 |
+| `DIMENSION` | `AlignedDimension` / `OrthogonalDimension` / `RadialDimension` | 对齐/正交/直径标注 |
 | `LEADER` | `LeaderDimension` | 引线标注 |
 
 ---
 
-## 环境要求
+## DWG 支持
 
-- **KiCad 10.0+**
-- **Python**: `kicad-python >= 0.7.0`
+DWG 是二进制专有格式，不直接解析：选中 `.dwg` 文件后先转换为临时 `.dxf`，再走与 DXF 完全相同的解析/配置/导入流程。转换器按以下优先级自动查找：
 
-KiCad 启动 IPC 插件时自动创建虚拟环境并安装依赖。
-也可手动安装到 KiCad 自带 Python：
+1. **ODA File Converter**（推荐，质量最好）— ODA 提供的免费转换器
+   https://www.opendesign.com/guestfiles/oda_file_converter
+   查找顺序：环境变量 `DWG_ODA_CONVERTER`（exe 或目录）→ `PATH` → `C:\Program Files\ODA\ODAFileConverter*\ODAFileConverter.exe`
+2. **LibreDWG `dwg2dxf`** — 已随插件捆绑在 `libredwg/` 目录（Windows 版 `dwg2dxf.exe` + `libredwg-0.dll`，GNU LibreDWG 0.15.9664，GPL-3.0-or-later，源码见 https://www.gnu.org/software/libredwg/）；也支持 `PATH` 上的 `dwg2dxf`。
+
+转换用 LibreDWG 时输出 R2000 格式 DXF（`--as r2000`）。如需更高精度的转换（复杂标注块、动态块等），建议安装 ODA File Converter，插件会自动优先使用它。
+
+---
+
+## 环境要求（KiCad 11）
+
+- **KiCad 11.0+**（`kipy` 已由 KiCad 自带，**不要**在 requirements.txt 中声明 `kicad-python`，PyPI 0.9.3 版本存在缺陷）
+- **Python 依赖**（见 `requirements.txt`）：`protobuf`、`pynng`、`zstandard`、`wxPython>=4.3.0`
+
+KiCad 启动 IPC 插件时自动创建虚拟环境（`%LOCALAPPDATA%/kicad/11.0/python-environments/com.github.haydenhu.dxf-import/`）并安装依赖。网络异常时手动安装一次：
 
 ```bash
-"D:\Program Files\KiCad\10.0\bin\python.exe" -m pip install kicad-python
+"<venv>\Scripts\python.exe" -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
 ```
 
 ---
 
 ## 安装
 
-复制到 KiCad 第三方插件目录：
+将整个插件目录复制到 KiCad 的第三方插件目录：
 
 ```
-%APPDATA%/kicad/10.0/3rdparty/plugins/com_github_haydenhu_dxf_import/
+D:/Documents/KiCad/11.0/3rdparty/plugins/com_github_haydenhu_dxf-import/
 ```
 
 目录结构：
-```
-com_github_haydenhu_dxf_import/
-├── dxf_import.py       # IPC 插件主入口
-├── dxf_reader.py       # DXF 解析器（纯 Python）
-├── plugin.json         # KiCad IPC 插件描述符
-├── requirements.txt    # kicad-python>=0.7.0
-├── icon.png            # 插件图标
-└── README.md           # 本文档
-```
 
-安装后重启 KiCad，插件出现在 **Tools → External Plugins → Import DXF**。
+```
+com_github_haydenhu_dxf-import/
+├── dxf_import_action.py  # KiCad 11 动作插件入口（依赖检查、热重载）
+├── dxf_import.py         # 主逻辑：DxfImport 类 + main() 入口
+├── dxf_reader.py         # DXF 解析器（纯 Python，无依赖）
+├── dwg_convert.py        # DWG → DXF 转换（ODA / LibreDWG）
+├── kipy_bootstrap.py     # kipy 损坏版本检测
+├── libredwg/             # 捆绑的 LibreDWG dwg2dxf.exe + libredwg-0.dll（GPL-3.0）
+├── icons/                # 24/48px 浅色/深色图标
+├── plugin.json           # KiCad 插件描述符
+├── requirements.txt      # Python 依赖
+└── README.md             # 本文档
+```
 
 ---
 
@@ -80,109 +95,74 @@ com_github_haydenhu_dxf_import/
 ### 从 KiCad GUI 启动
 
 1. KiCad 中打开一个 PCB 文件（Pcbnew）
-2. 菜单 **Tools → External Plugins → Import DXF**
-3. 弹出文件对话框 → 选择 DXF 文件
-4. 弹出设置对话框 → 配置参数，点击 **Import**
+2. 菜单 **Tools → External Plugins → Import DXF/DWG**（或工具栏按钮）
+3. 在弹出的文件对话框中选择 DXF 或 DWG 文件
+4. 配置导入参数：
 
-### 设置对话框参数
+| 参数 | 说明 |
+|------|------|
+| 单位 | 1 DXF 单位 = 1mm / 1inch / 1mil / 1cm / 1µm |
+| 比例因子 | 自定义缩放（DXF 单位 → mm） |
+| 目标层 | 图形元素放置的层 |
+| 文本层 | 文字元素放置的层 |
+| 线宽 | 图形线段线宽（mm） |
+| 原生标注 | 勾选则 DIMENSION/LEADER 转为 KiCad 原生标注对象 |
 
-| 参数 | 默认值 | 说明 |
-|------|--------|------|
-| 1 DXF unit = | 1 mm | 单位预设（mm/inch/mil/cm/µm） |
-| Scale factor | 1.0 | 自定义缩放系数（DXF 单位 → mm） |
-| Target layer | Edge.Cuts | 图形元素放置的电路层 |
-| Text/tables layer | Eco1.User | 文字元素放置的层 |
-| Line width | 0.1 mm | 图形线段线宽 |
-| Use KiCad native dimensions | 勾选 | DIMENSION/LEADER 转为原生标注对象 |
+5. 点击 **Import** 完成导入
 
-### 命令行（独立运行）
+### 命令行独立运行
 
 ```bash
-# 直传文件路径（跳过文件对话框）
+# DXF
 python dxf_import.py 电路板边框.dxf
 
-# 完整参数（跳过所有对话框）
-python dxf_import.py 电路板边框.dxf \
-  --layer Edge.Cuts \
-  --text-layer Eco1.User \
-  --dim-layer Cmts.User \
-  --scale 1.0 \
-  --line-width 0.1 \
-  --no-dialog
+# DWG（自动转换为临时 DXF 后导入）
+python dxf_import.py 结构图.dwg --layer Edge.Cuts --no-dialog
 ```
 
-### 命令行参数参考
+### 完整命令行参数
 
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
-| `dxf_file` | — | DXF 文件路径（省略则弹出文件对话框） |
+| `dxf_file` | — | DXF 或 DWG 文件路径（省略则弹出文件选择对话框） |
 | `--layer` | `Edge.Cuts` | 图形目标层 |
 | `--text-layer` | `Eco1.User` | 文字目标层 |
 | `--dim-layer` | `Cmts.User` | 标注目标层 |
 | `--scale` | `1.0` | DXF 单位 → mm 缩放系数 |
 | `--line-width` | `0.1` | 线宽（mm） |
-| `--no-native-dims` | — | 关闭原生标注转换 |
-| `--no-dialog` | — | 跳过所有 wx 对话框 |
-| `--socket` | 环境变量 | IPC API socket 路径 |
+| `--no-native-dims` | — | 关闭原生标注转换（DIMENSION/LEADER 转为普通线段） |
+| `--no-dialog` | — | 跳过设置对话框，使用命令行参数 |
+| `--socket` | `KICAD_API_SOCKET` 环境变量 | IPC API socket 路径 |
+| `--token` | `KICAD_API_TOKEN` 环境变量 | IPC API 令牌 |
 | `--timeout` | `5000` | IPC API 超时（ms） |
-
----
-
-## 技术架构
-
-### IPC API vs 传统 ActionPlugin
-
-| 方面 | v1.x (SWIG) | v2.0 (IPC) |
-|------|-------------|------------|
-| 运行方式 | KiCad 内部加载 Python 模块 | 独立进程，NNG socket 通信 |
-| Python 环境 | KiCad 内置 Python | 任意 Python 3.9+ |
-| 插件类型 | `pcbnew.ActionPlugin` | `plugin.json` IPC 描述符 |
-| 入口文件 | `__init__.py` | `dxf_import.py` |
-| 安装位置 | `scripting/plugins/` | `3rdparty/plugins/` |
-| 通信机制 | Python SWIG 绑定 | Protocol Buffers + NNG |
-| 外部依赖 | 无 | `kicad-python`（pip） |
-| 坐标转换 | 导入后 Mirror 所有对象 | 构建时直接取反 Y |
-
-v1.x 代码已存档在 `swig` 分支，Release 标签 `v1.0`。
 
 ---
 
 ## 开发
 
-### 本地测试
+### 本地运行测试
 
 ```bash
-# 确保 KiCad 正在运行且打开了 PCB
+# 确保 KiCad 正在运行且打开了 PCB 文件
 python dxf_import.py test.dxf --no-dialog
+python dxf_import.py test.dwg --no-dialog
 ```
 
-### 模块结构
-
-```
-dxf_import.py    → DxfImport 类 + main() CLI 入口（约 900 行）
-dxf_reader.py    → DXF 解析器：DxfReader + 10 种实体类（约 1100 行）
-plugin.json      → KiCad IPC 插件描述
-```
-
-### 核心用法
+### 核心类 `DxfImport`
 
 ```python
 from dxf_import import DxfImport
-from dxf_reader import DxfReader
 import kipy
 
 kicad = kipy.KiCad()
 board = kicad.get_board()
-reader = DxfReader()
-entities = reader.read("drawing.dxf")
-
 importer = DxfImport(board=board, line_width_nm=100000)
-count = importer.import_entities(entities)
-print(f"Imported {count} entities")
+importer.import_entities(dxf_entities)
 ```
 
 ---
 
 ## 许可
 
-MIT
+上游插件代码：MIT / GPL-3.0（见 `dxf_import.py` 头部）。
+捆绑的 LibreDWG（`libredwg/`）：GNU GPL-3.0-or-later，见 `libredwg/README.txt`。
