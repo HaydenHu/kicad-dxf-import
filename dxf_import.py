@@ -72,7 +72,7 @@ from dxf_reader import (
     spline_to_polyline,
 )
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 __author__ = "HaydenHu"
 __license__ = "GPL-3.0"
 
@@ -633,7 +633,8 @@ def _show_settings_dialog(
     if not wx.GetApp():
         _ = wx.App(None)
 
-    dlg = wx.Dialog(None, title="DXF/DWG Import Settings", size=(420, 360),
+    dlg = wx.Dialog(None, title=f"DXF/DWG Import Settings v{__version__}",
+                    size=(420, 360),
                     style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
     panel = wx.Panel(dlg)
 

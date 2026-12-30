@@ -5,6 +5,8 @@
 基于 **KiCad IPC API**（`kipy`，KiCad 11 自带），通过 NNG socket 连接运行中的 KiCad 实例。
 
 > 上游仓库：https://github.com/HaydenHu/kicad-dxf-import （本目录为 KiCad 11 适配版，并新增 DWG 支持）
+>
+> 当前版本：**v2.1.0**（设置对话框标题显示版本号）
 
 ---
 
