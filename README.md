@@ -6,14 +6,14 @@
 
 > 上游仓库：https://github.com/HaydenHu/kicad-dxf-import （本目录为 KiCad 11 适配版，并新增 DWG 支持）
 >
-> 当前版本：**v2.1.0**（设置对话框标题显示版本号）
+> 当前版本：**v2.2.0**（跨平台 ezdwg DWG 转换，不再捆绑 Windows 专用二进制）
 
 ---
 
 ## 功能特性
 
 - **纯 Python DXF 解析器** — 无需第三方 CAD 库
-- **DWG 支持** — 先转换为 DXF 再导入，详见下文「DWG 支持」
+- **跨平台 DWG 支持** — 通过 `ezdwg[dxf]` 在 Python 层转换为 DXF（Win/Linux/macOS 开箱可用），可选 ODA / LibreDWG 兜底
 - **丰富的实体支持**（见下方表格）
 - **原生 KiCad 标注** — DXF DIMENSION/LEADER 转换为 KiCad `PCB_DIM` 对象
 - **中文/CJK 支持** — 自动检测 DXF 编码（`$DWGCODEPAGE`），支持 GBK/BIG5/SHIFT-JIS 等
@@ -42,21 +42,22 @@
 
 ## DWG 支持
 
-DWG 是二进制专有格式，不直接解析：选中 `.dwg` 文件后先转换为临时 `.dxf`，再走与 DXF 完全相同的解析/配置/导入流程。转换器按以下优先级自动查找：
+DWG 是二进制专有格式，不直接解析：选中 `.dwg` 文件后先转换为临时 `.dxf`（R2010），再走与 DXF 完全相同的解析/配置/导入流程。转换器按以下优先级自动尝试，若某个失败会自动回退到下一个：
 
-1. **ODA File Converter**（推荐，质量最好）— ODA 提供的免费转换器
+1. **`ezdwg[dxf]`**（默认，跨平台）— Rust 内核 + Python API（MIT），由 `requirements.txt` 自动安装，wheel 覆盖 **Windows x64 / Linux x86_64 + aarch64 / macOS x86_64 + arm64**，支持 R13–R2018（R11/R12 重建读取），无需系统级 CAD 软件或捆绑二进制。
+2. **ODA File Converter**（可选兜底，复杂图纸质量最好）— ODA 提供的免费转换器
    https://www.opendesign.com/guestfiles/oda_file_converter
-   查找顺序：环境变量 `DWG_ODA_CONVERTER`（exe 或目录）→ `PATH` → `C:\Program Files\ODA\ODAFileConverter*\ODAFileConverter.exe`
-2. **LibreDWG `dwg2dxf`** — 已随插件捆绑在 `libredwg/` 目录（Windows 版 `dwg2dxf.exe` + `libredwg-0.dll`，GNU LibreDWG 0.15.9664，GPL-3.0-or-later，源码见 https://www.gnu.org/software/libredwg/）；也支持 `PATH` 上的 `dwg2dxf`。
+   查找顺序：环境变量 `DWG_ODA_CONVERTER`（exe 或目录）→ `PATH` → 常见安装目录（Windows / Linux / macOS）。
+3. **LibreDWG `dwg2dxf`**（可选兜底）— `PATH` 上的 `dwg2dxf`，或用户自行放入插件目录的 `libredwg/` 子目录；输出 R2000 DXF（`--as r2000`）。本插件自 v2.2.0 起**不再捆绑** 50 MB 的 Windows 专用 `libredwg-0.dll` / `dwg2dxf.exe`。
 
-转换用 LibreDWG 时输出 R2000 格式 DXF（`--as r2000`）。如需更高精度的转换（复杂标注块、动态块等），建议安装 ODA File Converter，插件会自动优先使用它。
+> 说明：目前没有成熟稳定的「纯 Python」DWG 解析器，`ezdwg` 是 Rust 内核 + Python 接口，这是跨平台安装最省事的方案。若遇到 `ezdwg` 暂不支持的复杂 DWG（动态块、复杂标注块等），安装 ODA File Converter 后会自动作为兜底参与转换。
 
 ---
 
 ## 环境要求（KiCad 11）
 
 - **KiCad 11.0+**（`kipy` 已由 KiCad 自带，**不要**在 requirements.txt 中声明 `kicad-python`，PyPI 0.9.3 版本存在缺陷）
-- **Python 依赖**（见 `requirements.txt`）：`protobuf`、`pynng`、`zstandard`、`wxPython>=4.3.0`
+- **Python 依赖**（见 `requirements.txt`）：`protobuf`、`pynng`、`zstandard`、`wxPython>=4.3.0`、`ezdwg[dxf]>=0.24.0`（跨平台 DWG 转换）
 
 KiCad 启动 IPC 插件时自动创建虚拟环境（`%LOCALAPPDATA%/kicad/11.0/python-environments/com.github.haydenhu.dxf-import/`）并安装依赖。网络异常时手动安装一次：
 
@@ -81,9 +82,8 @@ com_github_haydenhu_dxf-import/
 ├── dxf_import_action.py  # KiCad 11 动作插件入口（依赖检查、热重载）
 ├── dxf_import.py         # 主逻辑：DxfImport 类 + main() 入口
 ├── dxf_reader.py         # DXF 解析器（纯 Python，无依赖）
-├── dwg_convert.py        # DWG → DXF 转换（ODA / LibreDWG）
+├── dwg_convert.py        # DWG → DXF 转换（ezdwg[dxf] 优先，ODA / LibreDWG 兜底）
 ├── kipy_bootstrap.py     # kipy 损坏版本检测
-├── libredwg/             # 捆绑的 LibreDWG dwg2dxf.exe + libredwg-0.dll（GPL-3.0）
 ├── icons/                # 24/48px 浅色/深色图标
 ├── plugin.json           # KiCad 插件描述符
 ├── requirements.txt      # Python 依赖
@@ -167,4 +167,4 @@ importer.import_entities(dxf_entities)
 ## 许可
 
 上游插件代码：MIT / GPL-3.0（见 `dxf_import.py` 头部）。
-捆绑的 LibreDWG（`libredwg/`）：GNU GPL-3.0-or-later，见 `libredwg/README.txt`。
+DWG 转换依赖：`ezdwg`（MIT）与 `ezdxf`（MIT）；可选外部兜底工具 ODA File Converter（专有免费软件）、LibreDWG（GPL-3.0-or-later）均由用户自行安装，不再随插件分发。

@@ -3,8 +3,9 @@ KiCad DXF/DWG Import Plugin for KiCad 10.0+ / 11 (IPC API version)
 
 Imports DXF files (AutoCAD R12-R2018+) and DWG files into the current
 Pcbnew board via KiCad's IPC API (kipy). DWG files are converted to DXF
-first by ODA File Converter (if installed) or the bundled LibreDWG
-dwg2dxf (see dwg_convert.py), then parsed like any other DXF.
+first by ezdwg[dxf] (cross-platform), with ODA File Converter or LibreDWG
+dwg2dxf as optional fallbacks (see dwg_convert.py), then parsed like any
+other DXF.
 
 Supported entities: LINE, CIRCLE, ARC, LWPOLYLINE, POLYLINE(2D),
 TEXT, MTEXT, ELLIPSE, SPLINE, DIMENSION, LEADER.
@@ -72,7 +73,7 @@ from dxf_reader import (
     spline_to_polyline,
 )
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 __author__ = "HaydenHu"
 __license__ = "GPL-3.0"
 

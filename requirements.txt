@@ -11,3 +11,7 @@ zstandard>=0.20.0
 
 # KiCad 11 does NOT bundle wxPython; cp314 wheels exist from 4.3+.
 wxPython>=4.3.0
+
+# Cross-platform DWG → DXF conversion (Rust core + Python API, MIT).
+# abi3 wheels cover Windows x64, Linux x86_64/aarch64, macOS x86_64/arm64.
+ezdwg[dxf]>=0.24.0

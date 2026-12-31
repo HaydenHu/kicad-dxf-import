@@ -2,7 +2,7 @@
     "$schema": "https://go.kicad.org/api/schemas/v1",
     "identifier": "com.github.haydenhu.dxf-import",
     "name": "Import DXF/DWG",
-    "description": "Import DXF and DWG files (AutoCAD R12-R2018+) into the current PCB. Supports lines, circles, arcs, polylines, splines, ellipses, text, and dimensions. DWG files are converted first via ODA File Converter (if installed) or the bundled LibreDWG dwg2dxf.",
+    "description": "Import DXF and DWG files (AutoCAD R12-R2018+) into the current PCB. Supports lines, circles, arcs, polylines, splines, ellipses, text, and dimensions. DWG files are converted cross-platform via ezdwg[dxf], with ODA File Converter or LibreDWG as optional fallbacks.",
     "type": "plugin",
     "runtime": {
         "type": "python",
